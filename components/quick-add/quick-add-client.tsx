@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   LayoutDashboard,
@@ -403,6 +404,14 @@ export function QuickAddClient({
       {/* Compact Top Bar */}
       <header className="flex items-center justify-between px-4 pt-4 pb-2 max-w-md w-full mx-auto">
         <div className="flex items-center gap-2">
+          <Image
+            src="/logo.png"
+            alt="Spendline logo"
+            width={28}
+            height={28}
+            priority
+            className="h-7 w-7 rounded-lg shadow-2xs object-cover"
+          />
           <span className="text-base font-semibold tracking-tight text-[#1D1D1F]">
             Quick Add
           </span>

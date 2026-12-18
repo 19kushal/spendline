@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
-  Sparkles,
   CalendarDays,
   Wallet,
   CreditCard,
@@ -235,9 +235,14 @@ export function OnboardingTour({
         {/* Progress Header */}
         <div className="flex items-center justify-between gap-4 border-b border-black/[0.05] pb-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#0071E3]/10 text-[#0071E3]">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            <Image
+              src="/logo.png"
+              alt="Spendline logo"
+              width={36}
+              height={36}
+              priority
+              className="h-9 w-9 rounded-xl shadow-xs object-cover"
+            />
             <div>
               <h2 className="text-base font-semibold tracking-tight text-[#1D1D1F]">
                 Welcome to Smart Budget

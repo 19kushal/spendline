@@ -1,9 +1,9 @@
 'use client';
 
 import React, { Suspense, useState } from 'react';
+import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  DollarSign,
   Lock,
   Mail,
   ArrowRight,
@@ -93,9 +93,14 @@ function LoginForm() {
     <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4 font-sans antialiased">
       <div className="w-full max-w-md rounded-3xl border border-black/[0.06] bg-white/90 backdrop-blur-xl p-8 shadow-[0_8px_32px_-8px_rgba(0,0,0,0.08)]">
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1D1D1F] text-white shadow-sm mb-3">
-            <DollarSign className="h-6 w-6" />
-          </div>
+          <Image
+            src="/logo.png"
+            alt="Spendline logo"
+            width={52}
+            height={52}
+            priority
+            className="h-13 w-13 rounded-2xl shadow-sm mb-3 object-cover"
+          />
           <h1 className="text-xl font-semibold tracking-tight text-[#1D1D1F]">
             Smart Budget Dashboard
           </h1>

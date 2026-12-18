@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -12,7 +13,6 @@ import {
   Menu,
   X,
   CheckCircle2,
-  DollarSign,
   LogOut,
   Zap,
   CalendarDays,
@@ -308,9 +308,14 @@ export function DashboardClient({
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col lg:flex-row font-sans antialiased selection:bg-[#0071E3]/15 selection:text-[#0071E3]">
       <header className="flex items-center justify-between border-b border-black/[0.06] bg-white/80 backdrop-blur-xl px-4 py-3 lg:hidden sticky top-0 z-30">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-2xl bg-[#1D1D1F] text-white shadow-xs">
-            <DollarSign className="h-4 w-4" />
-          </div>
+          <Image
+            src="/logo.png"
+            alt="Spendline logo"
+            width={32}
+            height={32}
+            priority
+            className="h-8 w-8 rounded-xl shadow-xs object-cover"
+          />
           <span className="font-semibold tracking-tight text-[#1D1D1F]">
             Smart Budget
           </span>
@@ -344,9 +349,14 @@ export function DashboardClient({
         } lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-black/[0.06] bg-white/75 backdrop-blur-2xl z-20`}
       >
         <div className="hidden lg:flex h-16 items-center gap-3 px-6">
-          <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#1D1D1F] text-white shadow-xs">
-            <DollarSign className="h-4 w-4" />
-          </div>
+          <Image
+            src="/logo.png"
+            alt="Spendline logo"
+            width={36}
+            height={36}
+            priority
+            className="h-9 w-9 rounded-xl shadow-xs object-cover"
+          />
           <div>
             <div className="font-semibold tracking-tight text-[#1D1D1F] leading-none">
               Smart Budget
