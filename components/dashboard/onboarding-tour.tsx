@@ -1,0 +1,619 @@
+'use client';
+
+import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  Sparkles,
+  CalendarDays,
+  Wallet,
+  CreditCard,
+  PieChart,
+  Plus,
+  Trash2,
+  Star,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  AlertCircle,
+} from 'lucide-react';
+import type { AccountType } from '@/types/budget';
+import { formatOrdinalDay } from '@/lib/billing-cycle';
+import { completeOnboardingAction } from '@/app/actions/budget';
+
+interface DraftAccount {
+  tempId: string;
+  name: string;
+  type: AccountType;
+  balance: string;
+  mask: string;
+}
+
+interface DraftCategory {
+  tempId: string;
+  name: string;
+  allocatedLimit: string;
+  color: string;
+}
+
+const COLOR_PALETTE = [
+  '#0071E3',
+  '#FF9F0A',
+  '#30B0C7',
+  '#5E5CE6',
+  '#BF5AF2',
+  '#34C759',
+  '#FF375F',
+  '#FF6B35',
+];
+
+export function OnboardingTour({
+  initialCycleStartDay,
+  preferredAccountType,
+}: {
+  initialCycleStartDay: number;
+  preferredAccountType: AccountType;
+}) {
+  const router = useRouter();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [cycleStartDay, setCycleStartDay] = useState<number>(
+    initialCycleStartDay || 1
+  );
+
+  const [accounts, setAccounts] = useState<DraftAccount[]>([
+    {
+      tempId: 'acc-checking',
+      name: 'Checking Account',
+      type: 'depository',
+      balance: '',
+      mask: '',
+    },
+    {
+      tempId: 'acc-credit',
+      name: 'Credit Card',
+      type: 'credit',
+      balance: '',
+      mask: '',
+    },
+  ]);
+
+  const [defaultTempId, setDefaultTempId] = useState<string>(
+    preferredAccountType === 'depository' ? 'acc-checking' : 'acc-credit'
+  );
+
+  const [categories, setCategories] = useState<DraftCategory[]>([
+    { tempId: 'cat-1', name: 'Rent', allocatedLimit: '', color: '#0071E3' },
+    { tempId: 'cat-2', name: 'Food', allocatedLimit: '', color: '#FF9F0A' },
+    { tempId: 'cat-3', name: 'Utilities', allocatedLimit: '', color: '#30B0C7' },
+    { tempId: 'cat-4', name: 'Transport', allocatedLimit: '', color: '#5E5CE6' },
+    {
+      tempId: 'cat-5',
+      name: 'Entertainment',
+      allocatedLimit: '',
+      color: '#BF5AF2',
+    },
+  ]);
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const addAccountRow = () => {
+    const newId = `acc-${Date.now()}`;
+    setAccounts((prev) => [
+      ...prev,
+      {
+        tempId: newId,
+        name: '',
+        type: 'credit',
+        balance: '',
+        mask: '',
+      },
+    ]);
+  };
+
+  const removeAccountRow = (tempId: string) => {
+    if (accounts.length <= 1) return;
+    const next = accounts.filter((a) => a.tempId !== tempId);
+    setAccounts(next);
+    if (defaultTempId === tempId && next[0]) {
+      setDefaultTempId(next[0].tempId);
+    }
+  };
+
+  const updateAccount = (
+    tempId: string,
+    patch: Partial<Omit<DraftAccount, 'tempId'>>
+  ) => {
+    setAccounts((prev) =>
+      prev.map((a) => (a.tempId === tempId ? { ...a, ...patch } : a))
+    );
+  };
+
+  const addCategoryRow = () => {
+    const nextColor = COLOR_PALETTE[categories.length % COLOR_PALETTE.length];
+    setCategories((prev) => [
+      ...prev,
+      {
+        tempId: `cat-${Date.now()}`,
+        name: '',
+        allocatedLimit: '',
+        color: nextColor,
+      },
+    ]);
+  };
+
+  const removeCategoryRow = (tempId: string) => {
+    if (categories.length <= 1) return;
+    setCategories((prev) => prev.filter((c) => c.tempId !== tempId));
+  };
+
+  const updateCategory = (
+    tempId: string,
+    patch: Partial<Omit<DraftCategory, 'tempId'>>
+  ) => {
+    setCategories((prev) =>
+      prev.map((c) => (c.tempId === tempId ? { ...c, ...patch } : c))
+    );
+  };
+
+  const validateStep2 = (): boolean => {
+    const validAccounts = accounts.filter((a) => a.name.trim().length > 0);
+    if (validAccounts.length === 0) {
+      setErrorMsg('Add at least one account with a name to continue.');
+      return false;
+    }
+    for (const acc of validAccounts) {
+      if (acc.balance.trim() !== '' && isNaN(parseFloat(acc.balance))) {
+        setErrorMsg(`Enter a valid numeric balance for "${acc.name}".`);
+        return false;
+      }
+    }
+    setErrorMsg(null);
+    return true;
+  };
+
+  const handleFinish = async () => {
+    const cleanAccounts = accounts
+      .filter((a) => a.name.trim().length > 0)
+      .map((a) => ({
+        tempId: a.tempId,
+        name: a.name.trim(),
+        type: a.type,
+        currentBalance: a.balance.trim() === '' ? 0 : parseFloat(a.balance),
+        mask: a.mask.trim().slice(-4) || null,
+      }));
+
+    if (cleanAccounts.length === 0) {
+      setErrorMsg('Please add at least one account.');
+      setStep(2);
+      return;
+    }
+
+    const cleanCategories = categories
+      .filter((c) => c.name.trim().length > 0)
+      .map((c) => ({
+        name: c.name.trim(),
+        allocatedLimit:
+          c.allocatedLimit.trim() === ''
+            ? 0
+            : Math.max(0, parseFloat(c.allocatedLimit) || 0),
+        color: c.color,
+      }));
+
+    if (cleanCategories.length === 0) {
+      setErrorMsg('Please keep at least one budget category.');
+      return;
+    }
+
+    const resolvedDefaultTempId = cleanAccounts.some(
+      (a) => a.tempId === defaultTempId
+    )
+      ? defaultTempId
+      : cleanAccounts[0].tempId;
+
+    setErrorMsg(null);
+    setIsSaving(true);
+    try {
+      await completeOnboardingAction({
+        budgetCycleStartDay: cycleStartDay,
+        defaultAccountTempId: resolvedDefaultTempId,
+        accounts: cleanAccounts,
+        categories: cleanCategories,
+      });
+      router.refresh();
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save your setup.'
+      );
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl">
+      <div className="rounded-3xl border border-black/[0.06] bg-white/95 backdrop-blur-xl p-6 sm:p-8 shadow-[0_8px_32px_-8px_rgba(0,0,0,0.06)]">
+        {/* Progress Header */}
+        <div className="flex items-center justify-between gap-4 border-b border-black/[0.05] pb-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#0071E3]/10 text-[#0071E3]">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-[#1D1D1F]">
+                Welcome to Smart Budget
+              </h2>
+              <p className="text-xs text-[#86868B]">
+                Step {step} of 3 · Set up your real numbers (no fake data)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5" aria-label="Setup progress">
+            {[1, 2, 3].map((idx) => (
+              <span
+                key={idx}
+                className={`h-2 rounded-full transition-all duration-300 ${
+                  idx === step
+                    ? 'w-7 bg-[#0071E3]'
+                    : idx < step
+                      ? 'w-2 bg-emerald-500'
+                      : 'w-2 bg-black/[0.1]'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="mt-4 flex items-center gap-2 rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-600">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* STEP 1: Billing Cycle */}
+        {step === 1 && (
+          <div className="mt-6 space-y-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
+                <CalendarDays className="h-3.5 w-3.5" />
+                Billing Cycle
+              </div>
+              <h3 className="text-xl font-semibold tracking-tight text-[#1D1D1F]">
+                When does your monthly budget reset?
+              </h3>
+              <p className="text-sm text-[#86868B]">
+                Pick the 1st for a standard calendar month, or match your
+                payday / credit card statement date. You can change this anytime.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-black/[0.06] bg-[#F5F5F7]/70 p-4 space-y-3">
+              <label
+                htmlFor="onboarding-cycle-day"
+                className="block text-xs font-medium text-[#1D1D1F]"
+              >
+                Monthly Reset Day
+              </label>
+              <select
+                id="onboarding-cycle-day"
+                value={cycleStartDay}
+                onChange={(e) => setCycleStartDay(Number(e.target.value))}
+                className="w-full rounded-2xl border border-black/[0.08] bg-white px-4 py-3 text-sm font-medium text-[#1D1D1F] focus:border-[#0071E3] focus:outline-none"
+              >
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                  <option key={day} value={day}>
+                    {formatOrdinalDay(day)} of each month
+                    {day === 1 ? ' (Calendar Month)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] px-6 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-[#0077ED] active:scale-[0.98] transition-all"
+              >
+                Next: Your Accounts
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2: Accounts & Quick-Add Default */}
+        {step === 2 && (
+          <div className="mt-6 space-y-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
+                <Wallet className="h-3.5 w-3.5" />
+                Accounts & Quick-Add Default
+              </div>
+              <h3 className="text-xl font-semibold tracking-tight text-[#1D1D1F]">
+                Add your real accounts
+              </h3>
+              <p className="text-sm text-[#86868B]">
+                Enter your current balances (leave blank for $0.00) and star the
+                account you use most often for 1-tap Quick Add.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {accounts.map((acc) => {
+                const isDefault = defaultTempId === acc.tempId;
+                return (
+                  <div
+                    key={acc.tempId}
+                    className={`rounded-2xl border p-4 transition-all ${
+                      isDefault
+                        ? 'border-[#0071E3]/40 bg-[#0071E3]/[0.03]'
+                        : 'border-black/[0.06] bg-[#F5F5F7]/60'
+                    }`}
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-medium text-[#86868B] mb-1">
+                          Account Name
+                        </label>
+                        <input
+                          type="text"
+                          value={acc.name}
+                          onChange={(e) =>
+                            updateAccount(acc.tempId, { name: e.target.value })
+                          }
+                          placeholder="e.g., Chase Sapphire"
+                          className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-xs font-medium text-[#1D1D1F] focus:border-[#0071E3] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] font-medium text-[#86868B] mb-1">
+                          Type
+                        </label>
+                        <select
+                          value={acc.type}
+                          onChange={(e) =>
+                            updateAccount(acc.tempId, {
+                              type: e.target.value as AccountType,
+                            })
+                          }
+                          className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] focus:border-[#0071E3] focus:outline-none"
+                        >
+                          <option value="credit">Credit Card</option>
+                          <option value="depository">Checking / Cash</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] font-medium text-[#86868B] mb-1">
+                          Balance ($)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={acc.balance}
+                          onChange={(e) =>
+                            updateAccount(acc.tempId, {
+                              balance: e.target.value,
+                            })
+                          }
+                          placeholder="0.00"
+                          className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-xs font-medium text-[#1D1D1F] tabular-nums focus:border-[#0071E3] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-[#86868B] mb-1">
+                          Last 4
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={4}
+                          value={acc.mask}
+                          onChange={(e) =>
+                            updateAccount(acc.tempId, {
+                              mask: e.target.value.replace(/[^0-9]/g, ''),
+                            })
+                          }
+                          placeholder="1234"
+                          className="w-full rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-xs font-medium text-[#1D1D1F] tabular-nums focus:border-[#0071E3] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between pt-2.5 border-t border-black/[0.05]">
+                      <button
+                        type="button"
+                        onClick={() => setDefaultTempId(acc.tempId)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-all ${
+                          isDefault
+                            ? 'bg-[#1D1D1F] text-white'
+                            : 'bg-white text-[#86868B] border border-black/[0.08] hover:text-[#1D1D1F]'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3 w-3 ${isDefault ? 'fill-current' : ''}`}
+                        />
+                        {isDefault
+                          ? 'Quick-Add Default'
+                          : 'Set as Quick-Add Default'}
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[#86868B]">
+                          {acc.type === 'credit' ? (
+                            <CreditCard className="h-3 w-3" />
+                          ) : (
+                            <Wallet className="h-3 w-3" />
+                          )}
+                          {acc.type === 'credit' ? 'Debt' : 'Cash'}
+                        </span>
+                        {accounts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeAccountRow(acc.tempId)}
+                            className="rounded-full p-1 text-[#86868B] hover:bg-rose-500/10 hover:text-rose-600 transition-colors"
+                            aria-label="Remove account"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={addAccountRow}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl border border-dashed border-black/[0.15] py-2.5 text-xs font-medium text-[#86868B] hover:border-[#0071E3] hover:text-[#0071E3] transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Another Account
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setStep(1);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05] hover:text-[#1D1D1F]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (validateStep2()) setStep(3);
+                }}
+                className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] px-6 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-[#0077ED] active:scale-[0.98] transition-all"
+              >
+                Next: Budget Categories
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3: Categories & Monthly Limits */}
+        {step === 3 && (
+          <div className="mt-6 space-y-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
+                <PieChart className="h-3.5 w-3.5" />
+                Monthly Categories
+              </div>
+              <h3 className="text-xl font-semibold tracking-tight text-[#1D1D1F]">
+                Customize your budget buckets
+              </h3>
+              <p className="text-sm text-[#86868B]">
+                Keep, rename, or remove categories and enter your target monthly
+                limit for each. You can adjust limits anytime later.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {categories.map((cat) => (
+                <div
+                  key={cat.tempId}
+                  className="flex items-center gap-2.5 rounded-2xl border border-black/[0.06] bg-[#F5F5F7]/60 px-3.5 py-2.5"
+                >
+                  <span
+                    className="h-3 w-3 rounded-full shrink-0"
+                    style={{ backgroundColor: cat.color }}
+                  />
+                  <input
+                    type="text"
+                    value={cat.name}
+                    onChange={(e) =>
+                      updateCategory(cat.tempId, { name: e.target.value })
+                    }
+                    placeholder="Category name"
+                    className="flex-1 rounded-xl border border-black/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#1D1D1F] focus:border-[#0071E3] focus:outline-none"
+                  />
+                  <div className="relative w-28">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[#86868B]">
+                      $
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={cat.allocatedLimit}
+                      onChange={(e) =>
+                        updateCategory(cat.tempId, {
+                          allocatedLimit: e.target.value,
+                        })
+                      }
+                      placeholder="Limit"
+                      className="w-full rounded-xl border border-black/[0.08] bg-white py-1.5 pl-6 pr-2.5 text-xs font-medium text-[#1D1D1F] tabular-nums focus:border-[#0071E3] focus:outline-none"
+                    />
+                  </div>
+                  {categories.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeCategoryRow(cat.tempId)}
+                      className="rounded-full p-1.5 text-[#86868B] hover:bg-rose-500/10 hover:text-rose-600 transition-colors"
+                      aria-label={`Remove ${cat.name || 'category'}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              <button
+                type="button"
+                onClick={addCategoryRow}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl border border-dashed border-black/[0.15] py-2.5 text-xs font-medium text-[#86868B] hover:border-[#0071E3] hover:text-[#0071E3] transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Category
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setStep(2);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05] hover:text-[#1D1D1F]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleFinish}
+                className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] px-6 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-[#0077ED] active:scale-[0.98] disabled:opacity-60 transition-all"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving Setup...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    Finish Setup
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
