@@ -16,6 +16,13 @@ import {
   CheckCircle2,
   Loader2,
   AlertCircle,
+  Sparkles,
+  Zap,
+  Pencil,
+  Settings,
+  ArrowLeftRight,
+  RotateCcw,
+  Receipt,
 } from 'lucide-react';
 import type { AccountType } from '@/types/budget';
 import { formatOrdinalDay } from '@/lib/billing-cycle';
@@ -55,7 +62,10 @@ export function OnboardingTour({
   preferredAccountType: AccountType;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [demoMode, setDemoMode] = useState<'expense' | 'refund' | 'transfer'>(
+    'expense'
+  );
   const [cycleStartDay, setCycleStartDay] = useState<number>(
     initialCycleStartDay || 1
   );
@@ -248,13 +258,13 @@ export function OnboardingTour({
                 Welcome to Smart Budget
               </h2>
               <p className="text-xs text-[#86868B]">
-                Step {step} of 3 · Set up your real numbers (no fake data)
+                Step {step} of 4 · Set up your real numbers (no fake data)
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5" aria-label="Setup progress">
-            {[1, 2, 3].map((idx) => (
+            {[1, 2, 3, 4].map((idx) => (
               <span
                 key={idx}
                 className={`h-2 rounded-full transition-all duration-300 ${
@@ -591,6 +601,286 @@ export function OnboardingTour({
                 onClick={() => {
                   setErrorMsg(null);
                   setStep(2);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05] hover:text-[#1D1D1F]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const hasValidCat = categories.some(
+                    (c) => c.name.trim().length > 0
+                  );
+                  if (!hasValidCat) {
+                    setErrorMsg('Please keep at least one budget category.');
+                    return;
+                  }
+                  setErrorMsg(null);
+                  setStep(4);
+                }}
+                className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] px-6 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-[#0077ED] active:scale-[0.98] transition-all"
+              >
+                Next: Quick Tour
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 4: Interactive Visual Guide */}
+        {step === 4 && (
+          <div key="step-4" className="mt-6 space-y-5 animate-slide-up">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Interactive Guide
+              </div>
+              <h3 className="text-xl font-semibold tracking-tight text-[#1D1D1F]">
+                See how each entry updates your money
+              </h3>
+              <p className="text-sm text-[#86868B]">
+                Tap a mode below to preview how Expense, Refund, and Transfer
+                affect your balances and monthly budget.
+              </p>
+            </div>
+
+            {/* Interactive Mode Toggle */}
+            <div className="rounded-3xl border border-black/[0.06] bg-[#F5F5F7]/70 p-4 space-y-4">
+              <div className="grid grid-cols-3 rounded-full bg-white p-1 border border-black/[0.06] shadow-2xs">
+                {(
+                  [
+                    { id: 'expense', label: 'Expense $50', icon: Receipt },
+                    { id: 'refund', label: 'Refund $30', icon: RotateCcw },
+                    {
+                      id: 'transfer',
+                      label: 'Transfer $200',
+                      icon: ArrowLeftRight,
+                    },
+                  ] as const
+                ).map((mode) => {
+                  const Icon = mode.icon;
+                  const active = demoMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setDemoMode(mode.id)}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2 px-2 text-xs font-medium transition-all duration-200 active:scale-[0.98] ${
+                        active
+                          ? 'bg-[#1D1D1F] text-white shadow-xs'
+                          : 'text-[#86868B] hover:text-[#1D1D1F]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{mode.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Live Visual Preview Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {/* Checking Card */}
+                <div
+                  className={`rounded-2xl border bg-white p-3.5 transition-all duration-300 ${
+                    demoMode === 'transfer'
+                      ? 'border-[#0071E3]/40 ring-2 ring-[#0071E3]/10'
+                      : 'border-black/[0.06]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[#86868B]">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <Wallet className="h-3 w-3 text-emerald-600" />
+                      Checking
+                    </span>
+                    {demoMode === 'transfer' ? (
+                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                        -$200
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-[#86868B]/70">
+                        No change
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 text-lg font-semibold tracking-tight text-[#1D1D1F] tabular-nums transition-all">
+                    {demoMode === 'transfer' ? '$1,800' : '$2,000'}
+                  </div>
+                  <div className="text-[10px] text-[#86868B]">
+                    Available cash
+                  </div>
+                </div>
+
+                {/* Credit Card */}
+                <div
+                  className={`rounded-2xl border bg-white p-3.5 transition-all duration-300 ${
+                    demoMode === 'expense'
+                      ? 'border-rose-400/50 ring-2 ring-rose-500/10'
+                      : 'border-emerald-400/50 ring-2 ring-emerald-500/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[#86868B]">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <CreditCard className="h-3 w-3 text-[#0071E3]" />
+                      Credit Card
+                    </span>
+                    {demoMode === 'expense' && (
+                      <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                        +$50 debt
+                      </span>
+                    )}
+                    {demoMode === 'refund' && (
+                      <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        -$30 debt
+                      </span>
+                    )}
+                    {demoMode === 'transfer' && (
+                      <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        -$200 paid
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 text-lg font-semibold tracking-tight text-[#1D1D1F] tabular-nums transition-all">
+                    {demoMode === 'expense'
+                      ? '$450'
+                      : demoMode === 'refund'
+                        ? '$370'
+                        : '$200'}
+                  </div>
+                  <div className="text-[10px] text-[#86868B]">
+                    Current card balance
+                  </div>
+                </div>
+
+                {/* Category Budget Bar */}
+                <div
+                  className={`rounded-2xl border bg-white p-3.5 transition-all duration-300 ${
+                    demoMode === 'transfer'
+                      ? 'border-black/[0.06]'
+                      : demoMode === 'expense'
+                        ? 'border-amber-400/50 ring-2 ring-amber-500/10'
+                        : 'border-emerald-400/50 ring-2 ring-emerald-500/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[#86868B]">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <PieChart className="h-3 w-3 text-[#FF9F0A]" />
+                      Food Budget
+                    </span>
+                    {demoMode === 'expense' && (
+                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                        +$50
+                      </span>
+                    )}
+                    {demoMode === 'refund' && (
+                      <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        -$30
+                      </span>
+                    )}
+                    {demoMode === 'transfer' && (
+                      <span className="rounded-full bg-[#F5F5F7] px-1.5 py-0.5 text-[10px] font-medium text-[#86868B]">
+                        Excluded
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 text-sm font-semibold tracking-tight text-[#1D1D1F] tabular-nums">
+                    {demoMode === 'expense'
+                      ? '$200'
+                      : demoMode === 'refund'
+                        ? '$120'
+                        : '$150'}{' '}
+                    <span className="text-xs font-normal text-[#86868B]">
+                      / $400
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F5F5F7]">
+                    <div
+                      className="h-full rounded-full transition-all duration-500 ease-out"
+                      style={{
+                        width:
+                          demoMode === 'expense'
+                            ? '50%'
+                            : demoMode === 'refund'
+                              ? '30%'
+                              : '37.5%',
+                        backgroundColor:
+                          demoMode === 'refund' ? '#34C759' : '#FF9F0A',
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Dynamic Explanation Line */}
+              <p
+                key={demoMode}
+                className="text-xs text-[#1D1D1F]/80 leading-relaxed animate-fade-in"
+              >
+                {demoMode === 'expense' && (
+                  <>
+                    <strong>Expense:</strong> Everyday purchases. Adds to your
+                    card balance (or subtracts from checking) and counts toward
+                    your monthly category limit.
+                  </>
+                )}
+                {demoMode === 'refund' && (
+                  <>
+                    <strong>Refund:</strong> Returns or friends paying you back.
+                    Reduces card debt (or adds cash back) and frees up room in
+                    that category&apos;s budget.
+                  </>
+                )}
+                {demoMode === 'transfer' && (
+                  <>
+                    <strong>Transfer:</strong> Paying off your credit card from
+                    checking. Updates both accounts at once without
+                    double-counting your monthly spend.
+                  </>
+                )}
+              </p>
+            </div>
+
+            {/* Quick Where-to-Find-It Tiles */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-2xl border border-black/[0.06] bg-white p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1D1F]">
+                  <Zap className="h-3.5 w-3.5 text-[#0071E3]" />
+                  Quick Add
+                </div>
+                <p className="mt-1 text-[11px] text-[#86868B] leading-relaxed">
+                  Log in 2 taps on mobile, snap receipt photos, or log offline.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-black/[0.06] bg-white p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1D1F]">
+                  <Pencil className="h-3.5 w-3.5 text-[#0071E3]" />
+                  Edit Anything
+                </div>
+                <p className="mt-1 text-[11px] text-[#86868B] leading-relaxed">
+                  Tap the pencil icon on any account, category, or transaction.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-black/[0.06] bg-white p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1D1F]">
+                  <Settings className="h-3.5 w-3.5 text-[#0071E3]" />
+                  Side Menu
+                </div>
+                <p className="mt-1 text-[11px] text-[#86868B] leading-relaxed">
+                  Open Profile &amp; Settings anytime to adjust your cycle or
+                  defaults.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setStep(3);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05] hover:text-[#1D1D1F]"
               >

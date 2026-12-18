@@ -668,12 +668,7 @@ export function DashboardClient({
         }`}
       >
         <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5 border-b border-black/[0.05] lg:border-b-0">
-          <button
-            type="button"
-            onClick={openProfileModal}
-            className="flex items-center gap-3 text-left group min-w-0"
-            title="Edit profile & preferences"
-          >
+          <div className="flex items-center gap-3 min-w-0">
             <Image
               src="/logo.png"
               alt="Spendline logo"
@@ -683,14 +678,14 @@ export function DashboardClient({
               className="h-9 w-9 shrink-0 rounded-xl shadow-xs object-cover"
             />
             <div className="min-w-0">
-              <div className="font-semibold tracking-tight text-[#1D1D1F] leading-none group-hover:text-[#0071E3] transition-colors truncate">
+              <div className="font-semibold tracking-tight text-[#1D1D1F] leading-none truncate">
                 {userFullName || 'Smart Budget'}
               </div>
               <span className="text-[11px] font-medium text-[#86868B] truncate max-w-[140px] block mt-0.5">
                 {userEmail}
               </span>
             </div>
-          </button>
+          </div>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
@@ -787,15 +782,6 @@ export function DashboardClient({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={openProfileModal}
-                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/90 px-3.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-2xs hover:bg-white active:scale-[0.98] transition-all"
-                title="Profile & Settings"
-              >
-                <Settings className="h-3.5 w-3.5 text-[#86868B]" />
-                Settings
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -977,6 +963,14 @@ export function DashboardClient({
                 )
               )}
             </div>
+            <p className="mt-2 px-1 text-[11px] text-[#86868B]">
+              {newTxnType === 'expense' &&
+                'Adds to card debt (or deducts cash) and counts toward your category budget.'}
+              {newTxnType === 'refund' &&
+                'Returns money to your account and frees up room in that category budget.'}
+              {newTxnType === 'transfer' &&
+                'Moves money between your accounts (e.g. paying a card) without double-counting spend.'}
+            </p>
 
             <form onSubmit={handleAddTransaction} className="mt-4 space-y-4">
               <div>
