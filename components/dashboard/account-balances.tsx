@@ -8,6 +8,8 @@ import {
   ArrowDownRight,
   RefreshCw,
   Star,
+  Plus,
+  Pencil,
 } from 'lucide-react';
 import { Account, formatCurrency } from '@/types/budget';
 import { Card, CardTitle, CardDescription } from '@/components/ui/card';
@@ -20,6 +22,8 @@ export function AccountBalancesSection({
   defaultAccountId,
   onSetDefaultAccount,
   onOpenSyncBalance,
+  onOpenAddAccount,
+  onOpenEditAccount,
 }: {
   accounts: Account[];
   totalRemainingBudget: number;
@@ -27,6 +31,8 @@ export function AccountBalancesSection({
   defaultAccountId: string | null;
   onSetDefaultAccount: (accountId: string) => void;
   onOpenSyncBalance: (account: Account) => void;
+  onOpenAddAccount: () => void;
+  onOpenEditAccount: (account: Account) => void;
 }) {
   const checkingBalance = accounts
     .filter((a) => a.type === 'depository')
@@ -70,16 +76,26 @@ export function AccountBalancesSection({
             Live liquidity, quick-add default & manual balance sync
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full bg-white/90 border border-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] shadow-2xs">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              netLiquidity >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
-            }`}
-          />
-          <span className="text-[#86868B]">Net Cash After Card Payoff:</span>
-          <span className="font-semibold text-[#1D1D1F] tabular-nums">
-            {formatCurrency(netLiquidity)}
-          </span>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/90 border border-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] shadow-2xs">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                netLiquidity >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
+              }`}
+            />
+            <span className="text-[#86868B]">Net Cash After Card Payoff:</span>
+            <span className="font-semibold text-[#1D1D1F] tabular-nums">
+              {formatCurrency(netLiquidity)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAddAccount}
+            className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white/90 px-3 py-1.5 text-xs font-medium text-[#1D1D1F] shadow-2xs hover:bg-white active:scale-[0.98] transition-all"
+          >
+            <Plus className="h-3.5 w-3.5 text-[#0071E3]" />
+            Add Account
+          </button>
         </div>
       </div>
 
@@ -154,7 +170,7 @@ export function AccountBalancesSection({
                     ? `${formatCurrency(totalRemainingBudget)} reserved for cycle`
                     : `${formatCurrency(totalSpent)} cycle spend`}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {!isDefault && (
                     <button
                       type="button"
@@ -165,6 +181,14 @@ export function AccountBalancesSection({
                       Set Default
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenEditAccount(account)}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-medium text-[#1D1D1F] hover:bg-black/[0.06] transition-colors"
+                  >
+                    <Pencil className="h-3 w-3 text-[#86868B]" />
+                    Edit
+                  </button>
                   <button
                     type="button"
                     onClick={() => onOpenSyncBalance(account)}

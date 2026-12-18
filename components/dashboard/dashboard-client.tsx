@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import { NavLink } from '@/components/ui/nav-link';
 import { useRouter } from 'next/navigation';
 import {
   Wallet,
@@ -16,6 +16,8 @@ import {
   LogOut,
   Zap,
   CalendarDays,
+  Settings,
+  Trash2,
 } from 'lucide-react';
 import {
   Account,
@@ -29,12 +31,19 @@ import {
 import { BillingCycleWindow, formatOrdinalDay } from '@/lib/billing-cycle';
 import {
   addTransactionAction,
+  updateTransactionAction,
   deleteTransactionAction,
   moveTransactionAccountAction,
-  updateCategoryLimitAction,
+  createCategoryAction,
+  updateCategoryAction,
+  deleteCategoryAction,
+  createAccountAction,
+  updateAccountAction,
+  deleteAccountAction,
   updateAccountBalanceAction,
   setDefaultAccountAction,
   updateBudgetCycleAction,
+  updateProfileAction,
   signOutAction,
 } from '@/app/actions/budget';
 import { AccountBalancesSection } from '@/components/dashboard/account-balances';
@@ -43,8 +52,20 @@ import { BudgetDistributionSection } from '@/components/dashboard/budget-distrib
 import { RecentTransactionsSection } from '@/components/dashboard/recent-transactions';
 import { OnboardingTour } from '@/components/dashboard/onboarding-tour';
 
+const COLOR_SWATCHES = [
+  '#0071E3',
+  '#34C759',
+  '#FF9F0A',
+  '#FF375F',
+  '#5E5CE6',
+  '#BF5AF2',
+  '#30B0C7',
+  '#64D2FF',
+];
+
 export function DashboardClient({
   userEmail,
+  userFullName,
   accounts,
   categories,
   transactions,
@@ -53,6 +74,7 @@ export function DashboardClient({
   preferredAccountType,
 }: {
   userEmail: string;
+  userFullName: string;
   accounts: Account[];
   categories: BudgetCategory[];
   transactions: Transaction[];
@@ -70,6 +92,33 @@ export function DashboardClient({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [syncBanner, setSyncBanner] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Lock background body scroll when mobile drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
+
+  // Auto-dismiss status banner after 4.5 seconds
+  useEffect(() => {
+    if (!syncBanner) return;
+    const timer = window.setTimeout(() => setSyncBanner(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [syncBanner]);
+
+  // Edit transaction modal state
+  const [editingTransaction, setEditingTransaction] =
+    useState<Transaction | null>(null);
+  const [editTxnMerchant, setEditTxnMerchant] = useState('');
+  const [editTxnCategoryId, setEditTxnCategoryId] = useState('');
+  const [editTxnAccountId, setEditTxnAccountId] = useState('');
+  const [editTxnAmount, setEditTxnAmount] = useState('');
+  const [editTxnDate, setEditTxnDate] = useState('');
+  const [editTxnNote, setEditTxnNote] = useState('');
 
   // Add transaction modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -89,10 +138,27 @@ export function DashboardClient({
   const [newDate, setNewDate] = useState(getTodayISO());
   const [newNote, setNewNote] = useState('');
 
-  // Edit category modal
+  // Add / Edit / Delete category modal
+  const [categoryModalMode, setCategoryModalMode] = useState<
+    'closed' | 'create' | 'edit'
+  >('closed');
   const [editingCategory, setEditingCategory] =
     useState<BudgetCategory | null>(null);
-  const [newAllocation, setNewAllocation] = useState('');
+  const [catNameInput, setCatNameInput] = useState('');
+  const [catAllocationInput, setCatAllocationInput] = useState('');
+  const [catColorInput, setCatColorInput] = useState('#0071E3');
+  const [confirmDeleteCategory, setConfirmDeleteCategory] = useState(false);
+
+  // Add / Edit / Delete account modal
+  const [accountModalMode, setAccountModalMode] = useState<
+    'closed' | 'create' | 'edit'
+  >('closed');
+  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [accNameInput, setAccNameInput] = useState('');
+  const [accTypeInput, setAccTypeInput] = useState<AccountType>('depository');
+  const [accMaskInput, setAccMaskInput] = useState('');
+  const [accBalanceInput, setAccBalanceInput] = useState('');
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
   // Sync account balance modal
   const [syncingAccount, setSyncingAccount] = useState<Account | null>(null);
@@ -103,6 +169,35 @@ export function DashboardClient({
   const [selectedCycleDay, setSelectedCycleDay] = useState<number>(
     activeCycle.startDay
   );
+
+  // Profile & Settings modal
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [profileFullName, setProfileFullName] = useState(userFullName);
+  const [profileCycleDay, setProfileCycleDay] = useState<number>(
+    activeCycle.startDay
+  );
+  const [profileDefaultAccId, setProfileDefaultAccId] = useState<string>(
+    defaultAccountId ?? accounts[0]?.id ?? ''
+  );
+
+  // Close open modals or mobile drawer on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setIsAddModalOpen(false);
+      setEditingTransaction(null);
+      setCategoryModalMode('closed');
+      setEditingCategory(null);
+      setAccountModalMode('closed');
+      setEditingAccount(null);
+      setSyncingAccount(null);
+      setIsCycleModalOpen(false);
+      setIsProfileModalOpen(false);
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const totalAllocated = useMemo(
     () => categories.reduce((sum, c) => sum + c.allocatedAmount, 0),
@@ -121,6 +216,54 @@ export function DashboardClient({
     newTransferToAccountId && newTransferToAccountId !== effectiveAccountId
       ? newTransferToAccountId
       : accounts.find((a) => a.id !== effectiveAccountId)?.id || '';
+
+  const openProfileModal = () => {
+    setProfileFullName(userFullName);
+    setProfileCycleDay(activeCycle.startDay);
+    setProfileDefaultAccId(defaultAccountId ?? accounts[0]?.id ?? '');
+    setIsProfileModalOpen(true);
+    setMobileMenuOpen(false);
+  };
+
+  const openCreateCategoryModal = () => {
+    setEditingCategory(null);
+    setCatNameInput('');
+    setCatAllocationInput('');
+    setCatColorInput(COLOR_SWATCHES[categories.length % COLOR_SWATCHES.length]);
+    setConfirmDeleteCategory(false);
+    setCategoryModalMode('create');
+  };
+
+  const openEditCategoryModal = (cat: BudgetCategory) => {
+    setEditingCategory(cat);
+    setCatNameInput(cat.name);
+    setCatAllocationInput(String(cat.allocatedAmount));
+    setCatColorInput(cat.color || '#0071E3');
+    setConfirmDeleteCategory(false);
+    setCategoryModalMode('edit');
+  };
+
+  const openCreateAccountModal = () => {
+    setEditingAccount(null);
+    setAccNameInput('');
+    setAccTypeInput('credit');
+    setAccMaskInput('');
+    setAccBalanceInput('0');
+    setConfirmDeleteAccount(false);
+    setAccountModalMode('create');
+  };
+
+  const openEditAccountModal = (acc: Account) => {
+    setEditingAccount(acc);
+    setAccNameInput(acc.name);
+    setAccTypeInput(acc.type);
+    setAccMaskInput(
+      acc.accountMask && acc.accountMask !== '••••' ? acc.accountMask : ''
+    );
+    setAccBalanceInput(String(acc.balance));
+    setConfirmDeleteAccount(false);
+    setAccountModalMode('edit');
+  };
 
   const handleAddTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,6 +327,50 @@ export function DashboardClient({
     }
   };
 
+  const openEditTransactionModal = (txn: Transaction) => {
+    setEditingTransaction(txn);
+    setEditTxnMerchant(txn.merchantName);
+    setEditTxnCategoryId(txn.categoryId ?? '');
+    setEditTxnAccountId(txn.accountId);
+    setEditTxnAmount(String(txn.amount));
+    setEditTxnDate(txn.date);
+    setEditTxnNote(txn.note ?? '');
+  };
+
+  const handleUpdateTransaction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTransaction) return;
+    const parsedAmount = parseFloat(editTxnAmount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) return;
+
+    setIsSubmitting(true);
+    try {
+      await updateTransactionAction({
+        transactionId: editingTransaction.id,
+        merchantName: editTxnMerchant.trim(),
+        categoryId:
+          editingTransaction.transactionType === 'transfer'
+            ? null
+            : editTxnCategoryId || null,
+        accountId: editTxnAccountId || editingTransaction.accountId,
+        amount: parsedAmount,
+        date: editTxnDate || editingTransaction.date,
+        note: editTxnNote.trim() || null,
+      });
+      router.refresh();
+      setEditingTransaction(null);
+      setSyncBanner(
+        `Updated "${editTxnMerchant.trim() || editingTransaction.merchantName}" (${formatCurrency(parsedAmount)}) and reconciled balances.`
+      );
+    } catch (err: unknown) {
+      setSyncBanner(
+        err instanceof Error ? err.message : 'Failed to update transaction.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleDeleteTransaction = async (txn: Transaction) => {
     setIsSubmitting(true);
     try {
@@ -201,26 +388,126 @@ export function DashboardClient({
     }
   };
 
-  const handleSaveAllocation = async (e: React.FormEvent) => {
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCategory) return;
-    const parsedAllocation = parseFloat(newAllocation);
+    const trimmedName = catNameInput.trim();
+    if (!trimmedName) return;
+    const parsedAllocation =
+      catAllocationInput.trim() === '' ? 0 : parseFloat(catAllocationInput);
     if (isNaN(parsedAllocation) || parsedAllocation < 0) return;
 
     setIsSubmitting(true);
     try {
-      await updateCategoryLimitAction({
-        categoryId: editingCategory.id,
-        allocatedLimit: parsedAllocation,
-      });
+      if (categoryModalMode === 'create') {
+        await createCategoryAction({
+          name: trimmedName,
+          allocatedLimit: parsedAllocation,
+          color: catColorInput,
+        });
+        setSyncBanner(
+          `Added "${trimmedName}" category (${formatCurrency(parsedAllocation)}/cycle).`
+        );
+      } else if (editingCategory) {
+        await updateCategoryAction({
+          categoryId: editingCategory.id,
+          name: trimmedName,
+          allocatedLimit: parsedAllocation,
+          color: catColorInput,
+        });
+        if (selectedCategory === editingCategory.name) {
+          setSelectedCategory(trimmedName);
+        }
+        setSyncBanner(
+          `Updated "${trimmedName}" (${formatCurrency(parsedAllocation)}/cycle).`
+        );
+      }
       router.refresh();
-      setSyncBanner(
-        `Updated ${editingCategory.name} cycle limit to ${formatCurrency(parsedAllocation)}.`
-      );
+      setCategoryModalMode('closed');
       setEditingCategory(null);
     } catch (err: unknown) {
       setSyncBanner(
-        err instanceof Error ? err.message : 'Failed to update limit.'
+        err instanceof Error ? err.message : 'Failed to save category.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteCategory = async () => {
+    if (!editingCategory) return;
+    setIsSubmitting(true);
+    try {
+      await deleteCategoryAction(editingCategory.id);
+      if (selectedCategory === editingCategory.name) {
+        setSelectedCategory('All');
+      }
+      router.refresh();
+      setSyncBanner(
+        `Deleted "${editingCategory.name}". Past transactions remain as Uncategorized.`
+      );
+      setCategoryModalMode('closed');
+      setEditingCategory(null);
+    } catch (err: unknown) {
+      setSyncBanner(
+        err instanceof Error ? err.message : 'Failed to delete category.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = accNameInput.trim();
+    if (!trimmedName) return;
+    const parsedBalance =
+      accBalanceInput.trim() === '' ? 0 : parseFloat(accBalanceInput);
+    if (isNaN(parsedBalance)) return;
+
+    setIsSubmitting(true);
+    try {
+      if (accountModalMode === 'create') {
+        await createAccountAction({
+          name: trimmedName,
+          type: accTypeInput,
+          currentBalance: parsedBalance,
+          mask: accMaskInput.trim() || null,
+        });
+        setSyncBanner(`Added "${trimmedName}" account.`);
+      } else if (editingAccount) {
+        await updateAccountAction({
+          accountId: editingAccount.id,
+          name: trimmedName,
+          type: accTypeInput,
+          currentBalance: parsedBalance,
+          mask: accMaskInput.trim() || null,
+        });
+        setSyncBanner(`Updated "${trimmedName}" account details.`);
+      }
+      router.refresh();
+      setAccountModalMode('closed');
+      setEditingAccount(null);
+    } catch (err: unknown) {
+      setSyncBanner(
+        err instanceof Error ? err.message : 'Failed to save account.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!editingAccount) return;
+    setIsSubmitting(true);
+    try {
+      await deleteAccountAction(editingAccount.id);
+      router.refresh();
+      setSyncBanner(`Deleted "${editingAccount.name}" account.`);
+      setAccountModalMode('closed');
+      setEditingAccount(null);
+    } catch (err: unknown) {
+      setSyncBanner(
+        err instanceof Error ? err.message : 'Failed to delete account.'
       );
     } finally {
       setIsSubmitting(false);
@@ -289,7 +576,26 @@ export function DashboardClient({
     }
   };
 
-
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    try {
+      await updateProfileAction({
+        fullName: profileFullName,
+        budgetCycleStartDay: profileCycleDay,
+        defaultAccountId: profileDefaultAccId || null,
+      });
+      router.refresh();
+      setIsProfileModalOpen(false);
+      setSyncBanner('Updated your profile and budget preferences.');
+    } catch (err: unknown) {
+      setSyncBanner(
+        err instanceof Error ? err.message : 'Failed to update profile.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const navItems: {
     id: 'dashboard' | 'accounts' | 'budgets' | 'transactions';
@@ -303,6 +609,9 @@ export function DashboardClient({
   ];
 
   const isEmpty = accounts.length === 0 || categories.length === 0;
+  const editingAccountTxnCount = editingAccount
+    ? transactions.filter((t) => t.accountId === editingAccount.id).length
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col lg:flex-row font-sans antialiased selection:bg-[#0071E3]/15 selection:text-[#0071E3]">
@@ -321,13 +630,13 @@ export function DashboardClient({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <Link
+          <NavLink
             href="/quick-add"
+            icon={<Zap className="h-3.5 w-3.5" />}
             className="inline-flex items-center gap-1 rounded-full bg-[#0071E3] px-3 py-1.5 text-xs font-medium text-white shadow-xs"
           >
-            <Zap className="h-3.5 w-3.5" />
             Quick Add
-          </Link>
+          </NavLink>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -343,28 +652,53 @@ export function DashboardClient({
         </div>
       </header>
 
+      {mobileMenuOpen && (
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] lg:hidden animate-fade-in"
+          aria-hidden="true"
+        />
+      )}
+
       <aside
-        className={`${
-          mobileMenuOpen ? 'block' : 'hidden'
-        } lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-black/[0.06] bg-white/75 backdrop-blur-2xl z-20`}
+        className={`fixed top-0 left-0 bottom-0 h-[100dvh] z-50 flex w-72 flex-col overflow-y-auto overscroll-contain border-r border-black/[0.06] bg-white/95 lg:bg-white/75 backdrop-blur-2xl shadow-2xl lg:shadow-none transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:w-64 lg:z-20 ${
+          mobileMenuOpen
+            ? 'translate-x-0'
+            : '-translate-x-full lg:translate-x-0'
+        }`}
       >
-        <div className="hidden lg:flex h-16 items-center gap-3 px-6">
-          <Image
-            src="/logo.png"
-            alt="Spendline logo"
-            width={36}
-            height={36}
-            priority
-            className="h-9 w-9 rounded-xl shadow-xs object-cover"
-          />
-          <div>
-            <div className="font-semibold tracking-tight text-[#1D1D1F] leading-none">
-              Smart Budget
+        <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5 border-b border-black/[0.05] lg:border-b-0">
+          <button
+            type="button"
+            onClick={openProfileModal}
+            className="flex items-center gap-3 text-left group min-w-0"
+            title="Edit profile & preferences"
+          >
+            <Image
+              src="/logo.png"
+              alt="Spendline logo"
+              width={36}
+              height={36}
+              priority
+              className="h-9 w-9 shrink-0 rounded-xl shadow-xs object-cover"
+            />
+            <div className="min-w-0">
+              <div className="font-semibold tracking-tight text-[#1D1D1F] leading-none group-hover:text-[#0071E3] transition-colors truncate">
+                {userFullName || 'Smart Budget'}
+              </div>
+              <span className="text-[11px] font-medium text-[#86868B] truncate max-w-[140px] block mt-0.5">
+                {userEmail}
+              </span>
             </div>
-            <span className="text-[11px] font-medium text-[#86868B] truncate max-w-[140px] block mt-0.5">
-              {userEmail}
-            </span>
-          </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06] hover:text-[#1D1D1F] lg:hidden transition-colors shrink-0"
+            aria-label="Close navigation menu"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Sidebar">
@@ -394,18 +728,27 @@ export function DashboardClient({
             );
           })}
 
-          <div className="pt-3">
-            <Link
+          <div className="pt-3 space-y-1">
+            <NavLink
               href="/quick-add"
+              icon={<Zap className="h-4 w-4 shrink-0" />}
               className="flex w-full items-center gap-3 rounded-2xl border border-[#0071E3]/20 bg-[#0071E3]/[0.06] px-3.5 py-2.5 text-sm font-medium text-[#0071E3] hover:bg-[#0071E3]/[0.12] transition-all"
             >
-              <Zap className="h-4 w-4 shrink-0" />
-              <span>Quick Add</span>
-            </Link>
+              Quick Add
+            </NavLink>
+
+            <button
+              type="button"
+              onClick={openProfileModal}
+              className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-[#1D1D1F]/80 hover:bg-black/[0.04] hover:text-[#1D1D1F] active:scale-[0.98] transition-all"
+            >
+              <Settings className="h-4 w-4 shrink-0 text-[#86868B]" />
+              <span>Profile & Settings</span>
+            </button>
           </div>
         </nav>
 
-        <div className="p-4 space-y-3">
+        <div className="p-4 space-y-3 shrink-0">
           <div className="rounded-3xl bg-gradient-to-br from-[#1D1D1F] to-[#2C2C2E] p-5 text-white shadow-md">
             <div className="flex items-center justify-between text-xs text-white/60">
               <span>Safe-to-Spend</span>
@@ -439,11 +782,20 @@ export function DashboardClient({
                 Live Supabase Sync · {activeCycle.label}
               </p>
               <h1 className="mt-0.5 text-2xl sm:text-3xl font-semibold tracking-tight text-[#1D1D1F]">
-                Financial Summary
+                {userFullName ? `${userFullName}'s Summary` : 'Financial Summary'}
               </h1>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={openProfileModal}
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/90 px-3.5 py-2 text-xs font-medium text-[#1D1D1F] shadow-2xs hover:bg-white active:scale-[0.98] transition-all"
+                title="Profile & Settings"
+              >
+                <Settings className="h-3.5 w-3.5 text-[#86868B]" />
+                Settings
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -455,13 +807,13 @@ export function DashboardClient({
                 <CalendarDays className="h-3.5 w-3.5 text-[#0071E3]" />
                 Cycle: {formatOrdinalDay(activeCycle.startDay)}
               </button>
-              <Link
+              <NavLink
                 href="/quick-add"
+                icon={<Zap className="h-3.5 w-3.5 text-[#0071E3]" />}
                 className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/90 px-4 py-2 text-xs font-medium text-[#1D1D1F] shadow-2xs hover:bg-white active:scale-[0.98] transition-all"
               >
-                <Zap className="h-3.5 w-3.5 text-[#0071E3]" />
                 Quick Add
-              </Link>
+              </NavLink>
               <button
                 type="button"
                 disabled={accounts.length === 0}
@@ -475,7 +827,7 @@ export function DashboardClient({
           </div>
 
           {syncBanner && (
-            <div className="flex items-center justify-between rounded-2xl border border-[#0071E3]/20 bg-white/90 backdrop-blur-xl px-4 py-3 text-xs font-medium text-[#1D1D1F] shadow-sm transition-all">
+            <div className="flex items-center justify-between rounded-2xl border border-[#0071E3]/20 bg-white/90 backdrop-blur-xl px-4 py-3 text-xs font-medium text-[#1D1D1F] shadow-sm animate-slide-down">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#0071E3] shrink-0" />
                 <span>{syncBanner}</span>
@@ -509,6 +861,8 @@ export function DashboardClient({
                     setSyncingAccount(acc);
                     setNewBalanceValue(String(acc.balance));
                   }}
+                  onOpenAddAccount={openCreateAccountModal}
+                  onOpenEditAccount={openEditAccountModal}
                 />
               )}
 
@@ -538,10 +892,8 @@ export function DashboardClient({
                       activeCycle={activeCycle}
                       selectedCategory={selectedCategory}
                       onSelectCategory={setSelectedCategory}
-                      onOpenAdjustModal={(cat) => {
-                        setEditingCategory(cat);
-                        setNewAllocation(String(cat.allocatedAmount));
-                      }}
+                      onOpenAdjustModal={openEditCategoryModal}
+                      onOpenAddCategory={openCreateCategoryModal}
                       onOpenCycleModal={() => {
                         setSelectedCycleDay(activeCycle.startDay);
                         setIsCycleModalOpen(true);
@@ -565,6 +917,7 @@ export function DashboardClient({
                       searchQuery={searchQuery}
                       onSearchChange={setSearchQuery}
                       onOpenAddTransaction={() => setIsAddModalOpen(true)}
+                      onOpenEditTransaction={openEditTransactionModal}
                       onMoveTransactionAccount={handleMoveTransactionAccount}
                       onDeleteTransaction={handleDeleteTransaction}
                       isMutating={isSubmitting}
@@ -580,12 +933,15 @@ export function DashboardClient({
       {/* Log Entry Modal (Expense / Refund / Transfer) */}
       {isAddModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsAddModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-txn-title"
         >
-          <div className="w-full max-w-md rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl">
+          <div className="w-full max-w-md rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
               <h3
                 id="add-txn-title"
@@ -768,55 +1124,141 @@ export function DashboardClient({
         </div>
       )}
 
-      {/* Edit Category Limit Modal */}
-      {editingCategory && (
+      {/* Edit Transaction Modal */}
+      {editingTransaction && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingTransaction(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="edit-budget-title"
+          aria-labelledby="edit-txn-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl">
+          <div className="w-full max-w-md rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
               <h3
-                id="edit-budget-title"
+                id="edit-txn-title"
                 className="text-base font-semibold tracking-tight text-[#1D1D1F]"
               >
-                {editingCategory.name} Cycle Limit
+                Edit{' '}
+                {editingTransaction.transactionType === 'transfer'
+                  ? 'Transfer'
+                  : editingTransaction.transactionType === 'refund'
+                    ? 'Refund'
+                    : 'Transaction'}
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingCategory(null)}
-                className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06]"
+                onClick={() => setEditingTransaction(null)}
+                className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06] hover:text-[#1D1D1F]"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveAllocation} className="mt-4 space-y-4">
+            <form onSubmit={handleUpdateTransaction} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[#86868B] mb-1.5">
-                  Allocated Budget ($)
+                  {editingTransaction.transactionType === 'transfer'
+                    ? 'Label'
+                    : 'Merchant Name'}
                 </label>
                 <input
-                  type="number"
-                  step="1"
-                  min="0"
+                  type="text"
                   required
-                  value={newAllocation}
-                  onChange={(e) => setNewAllocation(e.target.value)}
+                  value={editTxnMerchant}
+                  onChange={(e) => setEditTxnMerchant(e.target.value)}
                   className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
                 />
-                <p className="mt-2 text-xs text-[#86868B]">
-                  Spent this cycle: {formatCurrency(editingCategory.spentAmount)}
-                </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              {editingTransaction.transactionType !== 'transfer' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                      Account
+                    </label>
+                    <select
+                      value={editTxnAccountId}
+                      onChange={(e) => setEditTxnAccountId(e.target.value)}
+                      className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                    >
+                      {accounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                      Category Bucket
+                    </label>
+                    <select
+                      value={editTxnCategoryId}
+                      onChange={(e) => setEditTxnCategoryId(e.target.value)}
+                      className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                    >
+                      <option value="">Uncategorized</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                    Amount ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={editTxnAmount}
+                    onChange={(e) => setEditTxnAmount(e.target.value)}
+                    className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editTxnDate}
+                    onChange={(e) => setEditTxnDate(e.target.value)}
+                    className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editTxnNote}
+                  onChange={(e) => setEditTxnNote(e.target.value)}
+                  placeholder="Optional details..."
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3">
                 <button
                   type="button"
-                  onClick={() => setEditingCategory(null)}
+                  onClick={() => setEditingTransaction(null)}
                   className="rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05]"
                 >
                   Cancel
@@ -826,7 +1268,7 @@ export function DashboardClient({
                   disabled={isSubmitting}
                   className="rounded-full bg-[#0071E3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ED] disabled:opacity-60"
                 >
-                  {isSubmitting ? 'Saving...' : 'Save Allocation'}
+                  {isSubmitting ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -834,15 +1276,355 @@ export function DashboardClient({
         </div>
       )}
 
+      {/* Add / Edit / Delete Budget Category Modal */}
+      {categoryModalMode !== 'closed' && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setCategoryModalMode('closed');
+              setEditingCategory(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="category-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
+            <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
+              <h3
+                id="category-modal-title"
+                className="text-base font-semibold tracking-tight text-[#1D1D1F]"
+              >
+                {categoryModalMode === 'create'
+                  ? 'Add Budget Category'
+                  : `Edit ${editingCategory?.name}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryModalMode('closed');
+                  setEditingCategory(null);
+                }}
+                className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCategory} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Category Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={catNameInput}
+                  onChange={(e) => setCatNameInput(e.target.value)}
+                  placeholder="e.g., Groceries, Coffee, Gym"
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Cycle Budget Limit ($)
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  value={catAllocationInput}
+                  onChange={(e) => setCatAllocationInput(e.target.value)}
+                  placeholder="e.g., 400"
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                />
+                {categoryModalMode === 'edit' && editingCategory && (
+                  <p className="mt-1.5 text-xs text-[#86868B]">
+                    Spent this cycle:{' '}
+                    {formatCurrency(editingCategory.spentAmount)}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-2">
+                  Accent Color
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {COLOR_SWATCHES.map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => setCatColorInput(swatch)}
+                      className={`h-7 w-7 rounded-full transition-transform ${
+                        catColorInput === swatch
+                          ? 'ring-2 ring-offset-2 ring-[#1D1D1F] scale-110'
+                          : 'hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch }}
+                      aria-label={`Select color ${swatch}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryModalMode('closed');
+                    setEditingCategory(null);
+                  }}
+                  className="rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="rounded-full bg-[#0071E3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ED] disabled:opacity-60"
+                >
+                  {isSubmitting
+                    ? 'Saving...'
+                    : categoryModalMode === 'create'
+                      ? 'Add Category'
+                      : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+
+            {categoryModalMode === 'edit' &&
+              editingCategory &&
+              categories.length > 1 && (
+                <div className="mt-5 border-t border-black/[0.06] pt-4">
+                  {!confirmDeleteCategory ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteCategory(true)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:text-rose-700"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete this category
+                    </button>
+                  ) : (
+                    <div className="rounded-2xl bg-rose-50 p-3 space-y-2.5 animate-slide-up">
+                      <p className="text-xs text-rose-800 leading-relaxed">
+                        Delete <strong>{editingCategory.name}</strong>? Existing
+                        transactions will be kept as Uncategorized.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={handleDeleteCategory}
+                          className="rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {isSubmitting ? 'Deleting...' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCategory(false)}
+                          className="rounded-full px-3 py-1.5 text-xs font-medium text-[#86868B] hover:bg-black/[0.05]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit / Delete Bank Account Modal */}
+      {accountModalMode !== 'closed' && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAccountModalMode('closed');
+              setEditingAccount(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="account-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
+            <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
+              <h3
+                id="account-modal-title"
+                className="text-base font-semibold tracking-tight text-[#1D1D1F]"
+              >
+                {accountModalMode === 'create'
+                  ? 'Add Bank Account or Card'
+                  : `Edit ${editingAccount?.name}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountModalMode('closed');
+                  setEditingAccount(null);
+                }}
+                className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAccount} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Account Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={accNameInput}
+                  onChange={(e) => setAccNameInput(e.target.value)}
+                  placeholder="e.g., Chase Sapphire, BofA Checking"
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                    Account Type
+                  </label>
+                  <select
+                    value={accTypeInput}
+                    onChange={(e) =>
+                      setAccTypeInput(e.target.value as AccountType)
+                    }
+                    className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                  >
+                    <option value="depository">Checking / Debit</option>
+                    <option value="credit">Credit Card</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                    Last 4 Digits
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={accMaskInput}
+                    onChange={(e) =>
+                      setAccMaskInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }
+                    placeholder="4242"
+                    className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  {accTypeInput === 'credit'
+                    ? 'Current Balance Owed ($)'
+                    : 'Current Available Balance ($)'}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={accBalanceInput}
+                  onChange={(e) => setAccBalanceInput(e.target.value)}
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountModalMode('closed');
+                    setEditingAccount(null);
+                  }}
+                  className="rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="rounded-full bg-[#0071E3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ED] disabled:opacity-60"
+                >
+                  {isSubmitting
+                    ? 'Saving...'
+                    : accountModalMode === 'create'
+                      ? 'Add Account'
+                      : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+
+            {accountModalMode === 'edit' &&
+              editingAccount &&
+              accounts.length > 1 && (
+                <div className="mt-5 border-t border-black/[0.06] pt-4">
+                  {!confirmDeleteAccount ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAccount(true)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:text-rose-700"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete this account
+                    </button>
+                  ) : (
+                    <div className="rounded-2xl bg-rose-50 p-3 space-y-2.5 animate-slide-up">
+                      <p className="text-xs text-rose-800 leading-relaxed">
+                        Delete <strong>{editingAccount.name}</strong>?
+                        {editingAccountTxnCount > 0
+                          ? ` This will also remove ${editingAccountTxnCount} logged transaction${editingAccountTxnCount === 1 ? '' : 's'} on this account.`
+                          : ' This action cannot be undone.'}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={handleDeleteAccount}
+                          className="rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {isSubmitting ? 'Deleting...' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteAccount(false)}
+                          className="rounded-full px-3 py-1.5 text-xs font-medium text-[#86868B] hover:bg-black/[0.05]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+          </div>
+        </div>
+      )}
+
       {/* Manual Account Balance Sync Modal */}
       {syncingAccount && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSyncingAccount(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
           role="dialog"
           aria-modal="true"
           aria-labelledby="sync-balance-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl">
+          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
               <h3
                 id="sync-balance-title"
@@ -903,12 +1685,15 @@ export function DashboardClient({
       {/* Budget Billing Cycle Modal */}
       {isCycleModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsCycleModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cycle-modal-title"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl">
+          <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
             <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
               <h3
                 id="cycle-modal-title"
@@ -963,6 +1748,120 @@ export function DashboardClient({
                   className="rounded-full bg-[#0071E3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ED] disabled:opacity-60"
                 >
                   {isSubmitting ? 'Saving...' : 'Save Cycle'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Profile & Settings Modal */}
+      {isProfileModalOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsProfileModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-md animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-modal-title"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-black/[0.08] bg-white/95 p-6 shadow-2xl backdrop-blur-xl animate-modal-in">
+            <div className="flex items-center justify-between border-b border-black/[0.06] pb-3.5">
+              <h3
+                id="profile-modal-title"
+                className="text-base font-semibold tracking-tight text-[#1D1D1F]"
+              >
+                Profile & Settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsProfileModalOpen(false)}
+                className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  value={profileFullName}
+                  onChange={(e) => setProfileFullName(e.target.value)}
+                  placeholder="e.g., Kush"
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Account Email
+                </label>
+                <input
+                  type="email"
+                  disabled
+                  value={userEmail}
+                  className="w-full rounded-2xl border border-black/[0.06] bg-[#F5F5F7]/70 px-3.5 py-2.5 text-sm text-[#86868B] cursor-not-allowed"
+                />
+              </div>
+
+              {accounts.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                    Default Quick-Add Account
+                  </label>
+                  <select
+                    value={profileDefaultAccId}
+                    onChange={(e) => setProfileDefaultAccId(e.target.value)}
+                    className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                  >
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} (
+                        {acc.type === 'credit' ? 'Credit Card' : 'Checking'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-[#86868B] mb-1.5">
+                  Monthly Budget Reset Day
+                </label>
+                <select
+                  value={profileCycleDay}
+                  onChange={(e) => setProfileCycleDay(Number(e.target.value))}
+                  className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                >
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                    <option key={day} value={day}>
+                      {formatOrdinalDay(day)} of each month
+                      {day === 1 ? ' (Calendar Month)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setIsProfileModalOpen(false)}
+                  className="rounded-full px-4 py-2 text-xs font-medium text-[#86868B] hover:bg-black/[0.05]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="rounded-full bg-[#0071E3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ED] disabled:opacity-60"
+                >
+                  {isSubmitting ? 'Saving...' : 'Save Preferences'}
                 </button>
               </div>
             </form>

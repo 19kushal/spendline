@@ -180,10 +180,15 @@ export default async function SmartBudgetDashboardPage() {
   const preferredAccountType =
     (user.user_metadata?.preferred_default_account_type as AccountType) ??
     'credit';
+  const userFullName =
+    typeof user.user_metadata?.full_name === 'string'
+      ? user.user_metadata.full_name
+      : '';
 
   return (
     <DashboardClient
       userEmail={user.email ?? 'Signed-in User'}
+      userFullName={userFullName}
       accounts={accounts}
       categories={categories}
       transactions={transactions}

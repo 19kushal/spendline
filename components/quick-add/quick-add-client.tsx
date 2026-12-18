@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import { NavLink } from '@/components/ui/nav-link';
 import {
   LayoutDashboard,
   ChevronDown,
@@ -22,6 +22,7 @@ import {
   TransactionType,
   CATEGORY_COLORS,
   formatCurrency,
+  formatDate,
   getTodayISO,
 } from '@/types/budget';
 import {
@@ -387,13 +388,13 @@ export function QuickAddClient({
             Complete the 3-step setup tour on your dashboard to add your real
             accounts and budget categories.
           </p>
-          <Link
+          <NavLink
             href="/"
+            icon={<LayoutDashboard className="h-4 w-4" />}
             className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-[#0071E3] px-5 py-2.5 text-xs font-medium text-white"
           >
-            <LayoutDashboard className="h-4 w-4" />
             Start Setup Tour
-          </Link>
+          </NavLink>
         </div>
       </div>
     );
@@ -436,19 +437,19 @@ export function QuickAddClient({
           )}
         </div>
 
-        <Link
+        <NavLink
           href="/"
+          icon={<LayoutDashboard className="h-3.5 w-3.5 text-[#0071E3]" />}
           className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/90 px-3 py-1.5 text-xs font-medium text-[#1D1D1F] shadow-2xs active:scale-95 transition-all"
         >
-          <LayoutDashboard className="h-3.5 w-3.5 text-[#0071E3]" />
           Dashboard
-        </Link>
+        </NavLink>
       </header>
 
       <main className="flex-1 flex flex-col justify-between px-4 pb-6 pt-2 max-w-md w-full mx-auto">
         {/* Instant Confirmation + 1-Tap Undo Toast */}
         {savedToast && (
-          <div className="mb-4 rounded-3xl border border-emerald-500/20 bg-white/95 p-4 shadow-md">
+          <div className="mb-4 rounded-3xl border border-emerald-500/20 bg-white/95 p-4 shadow-md animate-slide-down">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />
@@ -544,9 +545,16 @@ export function QuickAddClient({
                   className="w-48 bg-transparent text-center text-5xl font-semibold tracking-tight text-[#1D1D1F] placeholder:text-[#86868B]/35 focus:outline-none tabular-nums"
                 />
               </div>
-              <div className="mt-2 text-xs text-[#86868B]">
-                {selectedAccount?.name ?? 'Default Account'} · Today
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowDetails((prev) => !prev)}
+                className="mt-2 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs text-[#86868B] hover:bg-black/[0.04] hover:text-[#1D1D1F] transition-colors"
+              >
+                <span>
+                  {selectedAccount?.name ?? 'Default Account'} ·{' '}
+                  {date === getTodayISO() ? 'Today' : formatDate(date)}
+                </span>
+              </button>
             </div>
 
             {/* 1-Tap Category Pills (hidden only for Transfer) */}
@@ -623,7 +631,7 @@ export function QuickAddClient({
 
             {/* Collapsible Optional Details Drawer */}
             {showDetails && (
-              <div className="rounded-3xl border border-black/[0.06] bg-white/90 p-4 space-y-3.5 shadow-2xs">
+              <div className="rounded-3xl border border-black/[0.06] bg-white/90 p-4 space-y-3.5 shadow-2xs animate-slide-up">
                 {/* Subtle Transaction Type Selector */}
                 <div className="grid grid-cols-3 rounded-full bg-[#F5F5F7] p-1">
                   {(['expense', 'refund', 'transfer'] as TransactionType[]).map(

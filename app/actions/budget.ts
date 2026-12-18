@@ -362,6 +362,152 @@ export async function moveTransactionAccountAction(formData: {
   revalidatePath('/quick-add');
 }
 
+export async function updateTransactionAction(formData: {
+  transactionId: string;
+  merchantName: string;
+  categoryId: string | null;
+  accountId: string;
+  amount: number;
+  date: string;
+  note: string | null;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const newAmount = roundMoney(Number(formData.amount));
+  if (!Number.isFinite(newAmount) || newAmount <= 0) {
+    throw new Error('Amount must be greater than $0.00.');
+  }
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('transactions')
+    .select('id, account_id, transfer_to_account_id, amount, transaction_type')
+    .eq('id', formData.transactionId)
+    .eq('user_id', user.id)
+    .single();
+
+  if (fetchErr || !existing) {
+    throw new Error('Transaction not found.');
+  }
+
+  const txnType = (existing.transaction_type ?? 'expense') as TransactionType;
+  const oldAmount = Number(existing.amount);
+  const merchantName =
+    formData.merchantName.trim() ||
+    (txnType === 'transfer'
+      ? 'Account Transfer'
+      : txnType === 'refund'
+        ? 'Refund'
+        : 'Expense');
+
+  const targetAccountId =
+    txnType === 'transfer' ? existing.account_id : formData.accountId;
+
+  const accountIdsToFetch = Array.from(
+    new Set(
+      [
+        existing.account_id,
+        targetAccountId,
+        existing.transfer_to_account_id,
+      ].filter((id): id is string => Boolean(id))
+    )
+  );
+
+  const { data: accRows, error: accErr } = await supabase
+    .from('accounts')
+    .select('id, type, current_balance')
+    .in('id', accountIdsToFetch)
+    .eq('user_id', user.id);
+
+  if (accErr || !accRows) {
+    throw new Error('Failed to load account balances.');
+  }
+
+  const balanceMap = new Map(
+    accRows.map((a) => [
+      a.id,
+      { type: a.type as AccountType, balance: Number(a.current_balance) },
+    ])
+  );
+
+  if (!balanceMap.has(targetAccountId)) {
+    throw new Error('Selected account not found.');
+  }
+
+  // Reverse old balance impact
+  const origDirection = txnType === 'refund' ? 'inflow' : 'outflow';
+  const oldSrc = balanceMap.get(existing.account_id);
+  if (oldSrc) {
+    oldSrc.balance = roundMoney(
+      oldSrc.balance - computeAccountDelta(oldSrc.type, origDirection, oldAmount)
+    );
+  }
+  if (txnType === 'transfer' && existing.transfer_to_account_id) {
+    const oldDest = balanceMap.get(existing.transfer_to_account_id);
+    if (oldDest) {
+      oldDest.balance = roundMoney(
+        oldDest.balance - computeAccountDelta(oldDest.type, 'inflow', oldAmount)
+      );
+    }
+  }
+
+  // Apply new balance impact
+  const newSrc = balanceMap.get(targetAccountId);
+  if (newSrc) {
+    newSrc.balance = roundMoney(
+      newSrc.balance + computeAccountDelta(newSrc.type, origDirection, newAmount)
+    );
+  }
+  if (txnType === 'transfer' && existing.transfer_to_account_id) {
+    const newDest = balanceMap.get(existing.transfer_to_account_id);
+    if (newDest) {
+      newDest.balance = roundMoney(
+        newDest.balance + computeAccountDelta(newDest.type, 'inflow', newAmount)
+      );
+    }
+  }
+
+  // Update transaction row
+  const { error: updateTxnErr } = await supabase
+    .from('transactions')
+    .update({
+      merchant_name: merchantName,
+      category_id: txnType === 'transfer' ? null : formData.categoryId,
+      account_id: targetAccountId,
+      amount: newAmount,
+      date: formData.date,
+      note: formData.note?.trim() || null,
+    })
+    .eq('id', existing.id)
+    .eq('user_id', user.id);
+
+  if (updateTxnErr) {
+    throw new Error(updateTxnErr.message);
+  }
+
+  // Persist reconciled account balances
+  for (const [accId, info] of balanceMap.entries()) {
+    const { error: balErr } = await supabase
+      .from('accounts')
+      .update({ current_balance: info.balance })
+      .eq('id', accId)
+      .eq('user_id', user.id);
+    if (balErr) {
+      throw new Error(balErr.message);
+    }
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
 export async function updateCategoryLimitAction(formData: {
   categoryId: string;
   allocatedLimit: number;
@@ -615,6 +761,340 @@ export async function completeOnboardingAction(formData: {
       throw new Error(catErr.message);
     }
   }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function createCategoryAction(formData: {
+  name: string;
+  allocatedLimit: number;
+  color: string;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const trimmedName = formData.name.trim();
+  if (!trimmedName) {
+    throw new Error('Category name is required.');
+  }
+
+  const limit = Number.isFinite(formData.allocatedLimit)
+    ? roundMoney(Math.max(0, formData.allocatedLimit))
+    : 0;
+
+  const { error } = await supabase.from('categories').insert({
+    user_id: user.id,
+    name: trimmedName,
+    allocated_limit: limit,
+    color: formData.color || '#0071E3',
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function updateCategoryAction(formData: {
+  categoryId: string;
+  name: string;
+  allocatedLimit: number;
+  color: string;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const trimmedName = formData.name.trim();
+  if (!trimmedName) {
+    throw new Error('Category name is required.');
+  }
+
+  if (
+    !Number.isFinite(formData.allocatedLimit) ||
+    formData.allocatedLimit < 0
+  ) {
+    throw new Error('Allocated limit must be a non-negative number.');
+  }
+
+  const { error } = await supabase
+    .from('categories')
+    .update({
+      name: trimmedName,
+      allocated_limit: roundMoney(formData.allocatedLimit),
+      color: formData.color || '#0071E3',
+    })
+    .eq('id', formData.categoryId)
+    .eq('user_id', user.id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function deleteCategoryAction(categoryId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const { data: allCats, error: countErr } = await supabase
+    .from('categories')
+    .select('id')
+    .eq('user_id', user.id);
+
+  if (countErr) {
+    throw new Error(countErr.message);
+  }
+
+  if ((allCats?.length ?? 0) <= 1) {
+    throw new Error('Keep at least one budget category.');
+  }
+
+  // Preserve transaction history by detaching them to Uncategorized
+  const { error: detachErr } = await supabase
+    .from('transactions')
+    .update({ category_id: null })
+    .eq('category_id', categoryId)
+    .eq('user_id', user.id);
+
+  if (detachErr) {
+    throw new Error(detachErr.message);
+  }
+
+  const { error: delErr } = await supabase
+    .from('categories')
+    .delete()
+    .eq('id', categoryId)
+    .eq('user_id', user.id);
+
+  if (delErr) {
+    throw new Error(delErr.message);
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function createAccountAction(formData: {
+  name: string;
+  type: AccountType;
+  currentBalance: number;
+  mask: string | null;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const trimmedName = formData.name.trim();
+  if (!trimmedName) {
+    throw new Error('Account name is required.');
+  }
+
+  const balance = Number.isFinite(formData.currentBalance)
+    ? roundMoney(formData.currentBalance)
+    : 0;
+
+  const { error } = await supabase.from('accounts').insert({
+    user_id: user.id,
+    name: trimmedName,
+    type: formData.type,
+    current_balance: balance,
+    mask: formData.mask?.trim().slice(-4) || null,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function updateAccountAction(formData: {
+  accountId: string;
+  name: string;
+  type: AccountType;
+  currentBalance: number;
+  mask: string | null;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const trimmedName = formData.name.trim();
+  if (!trimmedName) {
+    throw new Error('Account name is required.');
+  }
+
+  if (!Number.isFinite(formData.currentBalance)) {
+    throw new Error('Enter a valid balance amount.');
+  }
+
+  const { error } = await supabase
+    .from('accounts')
+    .update({
+      name: trimmedName,
+      type: formData.type,
+      current_balance: roundMoney(formData.currentBalance),
+      mask: formData.mask?.trim().slice(-4) || null,
+    })
+    .eq('id', formData.accountId)
+    .eq('user_id', user.id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function deleteAccountAction(accountId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const { data: allAccounts, error: listErr } = await supabase
+    .from('accounts')
+    .select('id')
+    .eq('user_id', user.id);
+
+  if (listErr) {
+    throw new Error(listErr.message);
+  }
+
+  if ((allAccounts?.length ?? 0) <= 1) {
+    throw new Error('Keep at least one account.');
+  }
+
+  const fallbackAccountId =
+    allAccounts?.find((a) => a.id !== accountId)?.id ?? null;
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, default_account_id')
+    .or(`user_id.eq.${user.id},id.eq.${user.id}`)
+    .maybeSingle();
+
+  if (profile?.default_account_id === accountId) {
+    await saveUserProfilePreferences(supabase, user.id, {
+      default_account_id: fallbackAccountId,
+    });
+  }
+
+  // Clear transfer references to this account
+  await supabase
+    .from('transactions')
+    .update({ transfer_to_account_id: null })
+    .eq('transfer_to_account_id', accountId)
+    .eq('user_id', user.id);
+
+  // Remove transactions tied to this account
+  const { error: txnDelErr } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('account_id', accountId)
+    .eq('user_id', user.id);
+
+  if (txnDelErr) {
+    throw new Error(txnDelErr.message);
+  }
+
+  const { error: delErr } = await supabase
+    .from('accounts')
+    .delete()
+    .eq('id', accountId)
+    .eq('user_id', user.id);
+
+  if (delErr) {
+    throw new Error(delErr.message);
+  }
+
+  revalidatePath('/');
+  revalidatePath('/quick-add');
+}
+
+export async function updateProfileAction(formData: {
+  fullName: string;
+  budgetCycleStartDay: number;
+  defaultAccountId: string | null;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Unauthorized: Please sign in.');
+  }
+
+  const clampedDay = Math.min(
+    28,
+    Math.max(1, Math.floor(formData.budgetCycleStartDay || 1))
+  );
+  const trimmedName = formData.fullName.trim();
+
+  const { error: metaErr } = await supabase.auth.updateUser({
+    data: {
+      full_name: trimmedName,
+      budget_cycle_start_day: clampedDay,
+    },
+  });
+
+  if (metaErr) {
+    throw new Error(metaErr.message);
+  }
+
+  await saveUserProfilePreferences(supabase, user.id, {
+    budget_cycle_start_day: clampedDay,
+    ...(formData.defaultAccountId
+      ? { default_account_id: formData.defaultAccountId }
+      : {}),
+  });
 
   revalidatePath('/');
   revalidatePath('/quick-add');

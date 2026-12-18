@@ -127,45 +127,59 @@ export function VisualAnalyticsSection({
           <ResponsiveContainer width="100%" height="100%">
             <RechartsPieChart>
               <Pie
-                data={pieData}
+                data={
+                  totalSpent > 0
+                    ? pieData
+                    : [{ name: 'No spend yet', value: 1, color: '#E5E5EA' }]
+                }
                 cx="50%"
                 cy="50%"
                 innerRadius={68}
                 outerRadius={92}
-                paddingAngle={4}
+                paddingAngle={totalSpent > 0 ? 4 : 0}
                 dataKey="value"
                 stroke="none"
                 onClick={(entry) => {
-                  if (entry?.name) {
+                  if (totalSpent > 0 && entry?.name) {
                     onSelectCategory(
                       selectedCategory === entry.name ? 'All' : entry.name
                     );
                   }
                 }}
-                className="cursor-pointer focus:outline-none"
+                className={
+                  totalSpent > 0
+                    ? 'cursor-pointer focus:outline-none'
+                    : 'focus:outline-none'
+                }
               >
-                {pieData.map((entry) => {
-                  const isDimmed =
-                    selectedCategory !== 'All' &&
-                    selectedCategory !== entry.name;
-                  return (
-                    <Cell
-                      key={entry.name}
-                      fill={entry.color}
-                      opacity={isDimmed ? 0.25 : 1}
-                    />
-                  );
-                })}
+                {totalSpent > 0 ? (
+                  pieData.map((entry) => {
+                    const isDimmed =
+                      selectedCategory !== 'All' &&
+                      selectedCategory !== entry.name;
+                    return (
+                      <Cell
+                        key={entry.name}
+                        fill={entry.color}
+                        opacity={isDimmed ? 0.25 : 1}
+                      />
+                    );
+                  })
+                ) : (
+                  <Cell fill="#E5E5EA" />
+                )}
               </Pie>
-              <Tooltip
-                formatter={(value) => formatCurrency(Number(value ?? 0))}
-                contentStyle={{
-                  borderRadius: '16px',
-                  border: '1px solid rgba(0,0,0,0.06)',
-                  boxShadow: '0 8px 24px -4px rgba(0,0,0,0.1)',
-                  fontSize: '12px',
-                }}
-              />
+              {totalSpent > 0 && (
+                <Tooltip
+                  formatter={(value) => formatCurrency(Number(value ?? 0))}
+                  contentStyle={{
+                    borderRadius: '16px',
+                    border: '1px solid rgba(0,0,0,0.06)',
+                    boxShadow: '0 8px 24px -4px rgba(0,0,0,0.1)',
+                    fontSize: '12px',
+                  }}
+                />
+              )}
             </RechartsPieChart>
           </ResponsiveContainer>
 

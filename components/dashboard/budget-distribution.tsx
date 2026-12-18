@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { PieChart, SlidersHorizontal, CalendarDays } from 'lucide-react';
+import { PieChart, Pencil, CalendarDays, Plus } from 'lucide-react';
 import {
   BudgetCategory,
   CATEGORY_COLORS,
@@ -24,6 +24,7 @@ export function BudgetDistributionSection({
   selectedCategory,
   onSelectCategory,
   onOpenAdjustModal,
+  onOpenAddCategory,
   onOpenCycleModal,
 }: {
   categories: BudgetCategory[];
@@ -31,6 +32,7 @@ export function BudgetDistributionSection({
   selectedCategory: string;
   onSelectCategory: (catName: string) => void;
   onOpenAdjustModal: (category: BudgetCategory) => void;
+  onOpenAddCategory: () => void;
   onOpenCycleModal: () => void;
 }) {
   const totalAllocated = categories.reduce(
@@ -52,7 +54,7 @@ export function BudgetDistributionSection({
             <PieChart className="h-4 w-4 text-[#0071E3]" />
             <CardTitle className="text-base">Budget Distribution</CardTitle>
           </div>
-          <CardDescription className="text-xs flex items-center gap-1.5">
+          <CardDescription className="text-xs flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={onOpenCycleModal}
@@ -77,6 +79,14 @@ export function BudgetDistributionSection({
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={onOpenAddCategory}
+            className="inline-flex items-center gap-1 rounded-full bg-[#0071E3]/10 px-3 py-1.5 text-xs font-medium text-[#0071E3] hover:bg-[#0071E3]/15 active:scale-[0.98] transition-all shrink-0"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </button>
         </div>
       </CardHeader>
 
@@ -167,10 +177,10 @@ export function BudgetDistributionSection({
                       type="button"
                       onClick={() => onOpenAdjustModal(category)}
                       className="rounded-full p-1.5 text-[#86868B] hover:bg-black/[0.06] hover:text-[#1D1D1F] active:scale-95 transition-all"
-                      title={`Edit ${category.name} budget limit`}
-                      aria-label={`Edit ${category.name} budget limit`}
+                      title={`Edit or delete ${category.name}`}
+                      aria-label={`Edit or delete ${category.name}`}
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>

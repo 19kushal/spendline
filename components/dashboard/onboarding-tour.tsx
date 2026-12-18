@@ -278,7 +278,7 @@ export function OnboardingTour({
 
         {/* STEP 1: Billing Cycle */}
         {step === 1 && (
-          <div className="mt-6 space-y-5">
+          <div key="step-1" className="mt-6 space-y-5 animate-slide-up">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
                 <CalendarDays className="h-3.5 w-3.5" />
@@ -330,7 +330,7 @@ export function OnboardingTour({
 
         {/* STEP 2: Accounts & Quick-Add Default */}
         {step === 2 && (
-          <div className="mt-6 space-y-5">
+          <div key="step-2" className="mt-6 space-y-5 animate-slide-up">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
                 <Wallet className="h-3.5 w-3.5" />
@@ -509,7 +509,7 @@ export function OnboardingTour({
 
         {/* STEP 3: Categories & Monthly Limits */}
         {step === 3 && (
-          <div className="mt-6 space-y-5">
+          <div key="step-3" className="mt-6 space-y-5 animate-slide-up">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#0071E3]">
                 <PieChart className="h-3.5 w-3.5" />

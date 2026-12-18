@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Receipt,
   Plus,
@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   RotateCcw,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 import {
   Account,
@@ -43,6 +44,7 @@ export function RecentTransactionsSection({
   searchQuery,
   onSearchChange,
   onOpenAddTransaction,
+  onOpenEditTransaction,
   onMoveTransactionAccount,
   onDeleteTransaction,
   isMutating,
@@ -55,10 +57,13 @@ export function RecentTransactionsSection({
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onOpenAddTransaction: () => void;
+  onOpenEditTransaction: (txn: Transaction) => void;
   onMoveTransactionAccount: (txn: Transaction, newAccountId: string) => void;
   onDeleteTransaction: (txn: Transaction) => void;
   isMutating: boolean;
 }) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   const filteredTransactions = useMemo(() => {
     return transactions.filter((txn) => {
       const matchesCategory =
@@ -83,7 +88,7 @@ export function RecentTransactionsSection({
             <CardTitle className="text-base">Recent Transactions</CardTitle>
           </div>
           <CardDescription className="text-xs">
-            Switch accounts anytime if logged to the wrong card or checking
+            Edit details or switch accounts anytime — balances reconcile automatically
           </CardDescription>
         </div>
 
@@ -141,7 +146,7 @@ export function RecentTransactionsSection({
               <TableHead>Merchant & Account</TableHead>
               <TableHead>Category</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              <TableHead className="w-[44px] text-right">{''}</TableHead>
+              <TableHead className="w-[84px] text-right">{''}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -159,8 +164,13 @@ export function RecentTransactionsSection({
               filteredTransactions.map((txn) => {
                 const isRefund = txn.transactionType === 'refund';
                 const isTransfer = txn.transactionType === 'transfer';
-                const dotColor = CATEGORY_COLORS[txn.category] || '#0071E3';
+                const matchedCat = categories.find(
+                  (c) => c.id === txn.categoryId || c.name === txn.category
+                );
+                const dotColor =
+                  matchedCat?.color || CATEGORY_COLORS[txn.category] || '#0071E3';
                 const canMoveAccount = !isTransfer && accounts.length > 1;
+                const isConfirmingDelete = confirmDeleteId === txn.id;
 
                 return (
                   <TableRow key={txn.id} className="group">
@@ -242,17 +252,52 @@ export function RecentTransactionsSection({
                       {isRefund ? '+' : isTransfer ? '' : '-'}
                       {formatCurrency(txn.amount)}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <button
-                        type="button"
-                        disabled={isMutating}
-                        onClick={() => onDeleteTransaction(txn)}
-                        className="rounded-full p-1.5 text-[#86868B] opacity-70 hover:bg-rose-500/10 hover:text-rose-600 hover:opacity-100 transition-all"
-                        title="Delete transaction and reverse balance"
-                        aria-label={`Delete ${txn.merchantName}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                    <TableCell className="text-right whitespace-nowrap">
+                      {isConfirmingDelete ? (
+                        <div className="inline-flex items-center gap-1 animate-fade-in">
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              onDeleteTransaction(txn);
+                            }}
+                            className="rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-700 disabled:opacity-60 transition-colors"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-full bg-[#F5F5F7] px-2 py-1 text-[11px] font-medium text-[#86868B] hover:text-[#1D1D1F] transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => onOpenEditTransaction(txn)}
+                            className="rounded-full p-1.5 text-[#86868B] opacity-75 hover:bg-black/[0.06] hover:text-[#1D1D1F] hover:opacity-100 transition-all"
+                            title={`Edit ${txn.merchantName}`}
+                            aria-label={`Edit ${txn.merchantName}`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => setConfirmDeleteId(txn.id)}
+                            className="rounded-full p-1.5 text-[#86868B] opacity-75 hover:bg-rose-500/10 hover:text-rose-600 hover:opacity-100 transition-all"
+                            title="Delete transaction and reverse balance"
+                            aria-label={`Delete ${txn.merchantName}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
